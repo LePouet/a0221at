@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstddef>
-#include <vector>
+#include <cstdint>
 
 #include "esphome/core/component.h"
 #include "esphome/components/sensor/sensor.h"
@@ -24,10 +24,17 @@ class A0221ATComponent final : public sensor::Sensor,
   void dump_config() override;
 
  protected:
+  void read_incoming_();
   void check_buffer_();
 
-  std::vector<uint8_t> buffer_;
+  static constexpr size_t FRAME_SIZE = 4;
+
+  uint8_t buffer_[FRAME_SIZE]{};
+  size_t buffer_pos_{0};
+  uint32_t last_trigger_ms_{0};
+  uint8_t missed_responses_{0};
   bool waiting_response_{false};
+  bool has_triggered_{false};
 };
 
 }  // namespace esphome::a0221at

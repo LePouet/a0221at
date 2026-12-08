@@ -1,0 +1,159 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate-and-compile:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: example-esp32
+            config: example
+          - name: manual-and-multi-uart-esp32
+            config: tests/test-esp32-manual.yaml
+          - name: esp8266
+            config: tests/test-esp8266.yaml
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ESPHome
+        run: |
+          python -m pip install --upgrade pip
+          pip install esphome
+
+      - name: Prepare example config against local component
+        if: matrix.config == 'example'
+        run: |
+          sed 's|source: github://LePouet/a0221at@main|source: components|' \
+            a0221at-example.yaml > .ci-example.yaml
+
+      - name: Validate and compile (${{ matrix.name }})
+        run: |
+          CONFIG_PATH="${{ matrix.config }}"
+          if [ "$CONFIG_PATH" = "example" ]; then
+            CONFIG_PATH=".ci-example.yaml"
+          fi
+          esphome config "$CONFIG_PATH"
+          esphome compile "$CONFIG_PATH"
+
+  negative-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ESPHome
+        run: |
+          python -m pip install --upgrade pip
+          pip install esphome
+
+      - name: Verify invalid configs are rejected
+        run: |
+          set -euo pipefail
+
+          expect_fail() {
+            local name="$1"
+            local file="$2"
+            echo "=== Expecting config validation failure: $name ==="
+            if esphome config "$file"; then
+              echo "ERROR: $name unexpectedly passed validation!"
+              exit 1
+            fi
+            echo "OK: $name failed validation as expected."
+          }
+
+          cat <<'EOF' > .ci-invalid-interval-50ms.yaml
+          external_components:
+            - source: components
+              components: [a0221at]
+          esphome:
+            name: test-bad-50ms
+          esp32:
+            board: esp32dev
+          uart:
+            tx_pin: GPIO17
+            rx_pin: GPIO16
+            baud_rate: 9600
+          sensor:
+            - platform: a0221at
+              name: Distance
+              update_interval: 50ms
+          EOF
+          expect_fail "update_interval 50ms" .ci-invalid-interval-50ms.yaml
+
+          cat <<'EOF' > .ci-invalid-interval-0ms.yaml
+          external_components:
+            - source: components
+              components: [a0221at]
+          esphome:
+            name: test-bad-0ms
+          esp32:
+            board: esp32dev
+          uart:
+            tx_pin: GPIO17
+            rx_pin: GPIO16
+            baud_rate: 9600
+          sensor:
+            - platform: a0221at
+              name: Distance
+              update_interval: 0ms
+          EOF
+          expect_fail "update_interval 0ms" .ci-invalid-interval-0ms.yaml
+
+          cat <<'EOF' > .ci-invalid-no-tx.yaml
+          external_components:
+            - source: components
+              components: [a0221at]
+          esphome:
+            name: test-bad-no-tx
+          esp32:
+            board: esp32dev
+          uart:
+            rx_pin: GPIO16
+            baud_rate: 9600
+          sensor:
+            - platform: a0221at
+              name: Distance
+          EOF
+          expect_fail "missing tx_pin" .ci-invalid-no-tx.yaml
+
+          cat <<'EOF' > .ci-invalid-duplicate-uart.yaml
+          external_components:
+            - source: components
+              components: [a0221at]
+          esphome:
+            name: test-bad-dup-uart
+          esp32:
+            board: esp32dev
+          uart:
+            id: uart_shared
+            tx_pin: GPIO17
+            rx_pin: GPIO16
+            baud_rate: 9600
+          sensor:
+            - platform: a0221at
+              uart_id: uart_shared
+              name: Distance 1
+            - platform: a0221at
+              uart_id: uart_shared
+              name: Distance 2
+          EOF
+          expect_fail "duplicate uart_id" .ci-invalid-duplicate-uart.yaml

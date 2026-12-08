@@ -1,0 +1,40 @@
+external_components:
+  - source: ../components
+    components: [a0221at]
+
+esphome:
+  name: a0221at-test-esp32
+
+esp32:
+  board: esp32dev
+
+logger:
+
+uart:
+  - id: uart_1
+    tx_pin: GPIO17
+    rx_pin: GPIO16
+    baud_rate: 9600
+  - id: uart_2
+    tx_pin: GPIO25
+    rx_pin: GPIO26
+    baud_rate: 9600
+
+sensor:
+  - platform: a0221at
+    id: sensor_manual
+    uart_id: uart_1
+    name: "Manual Distance"
+    update_interval: never
+
+  - platform: a0221at
+    id: sensor_polled
+    uart_id: uart_2
+    name: "Polled Distance"
+    update_interval: 100ms
+
+button:
+  - platform: template
+    name: "Trigger Measure"
+    on_press:
+      - component.update: sensor_manual
