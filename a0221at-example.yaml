@@ -9,9 +9,7 @@ external_components:
   - source: github://LePouet/a0221at@main
     components: [a0221at]
   # Or, when your YAML file sits next to this repository's components/ folder:
-  # - source:
-  #     type: local
-  #     path: components
+  # - source: components
   #   components: [a0221at]
 
 esphome:
@@ -20,8 +18,6 @@ esphome:
 
 esp32:
   board: esp32dev
-  framework:
-    type: arduino
 
 logger:
   level: DEBUG
@@ -33,9 +29,8 @@ uart:
   baud_rate: 9600
 
 sensor:
-  # NOTE: only ONE a0221at sensor may live on a given uart: bus -- multiple
-  # instances would compete for the same incoming bytes. Derive extra units
-  # (cm, tank level, ...) with sensor.template.publish, as shown below.
+  # NOTE: only ONE a0221at sensor may live on a given uart: bus (enforced at
+  # compile time). Derive extra units (cm, tank level, ...) with platform: copy.
 
   # Raw distance in millimetres, hidden from Home Assistant and smoothed
   - platform: a0221at
@@ -43,32 +38,39 @@ sensor:
     internal: true
     update_interval: 1s
     filters:
-      - median: 5
+      - median:
+          window_size: 5
+          send_every: 1
+          send_first_at: 1
       - sliding_window_moving_average:
           window_size: 10
           send_every: 2
-    on_value:
-      then:
-        - sensor.template.publish:
-            id: tank_level
-            # 2 m deep tank: 0 % when the sensor reads 2 m
-            state: !lambda "return clamp<float>((2000.0f - x) / 2000.0f * 100.0f, 0.0f, 100.0f);"
-        - sensor.template.publish:
-            id: distance_cm
-            state: !lambda "return x / 10.0f;"
 
   # Distance in centimetres, exposed to Home Assistant
-  - platform: template
+  - platform: copy
+    source_id: distance_raw
     id: distance_cm
     name: "Distance"
     unit_of_measurement: "cm"
     accuracy_decimals: 1
+    device_class: distance
     state_class: measurement
+    filters:
+      - multiply: 0.1
 
   # Tank fill level, derived on-device
-  - platform: template
+  - platform: copy
+    source_id: distance_raw
     id: tank_level
     name: "Tank level"
     unit_of_measurement: "%"
     accuracy_decimals: 0
+    device_class: ""
+    icon: mdi:water-percent
     state_class: measurement
+    filters:
+      # 2 m deep tank: 0 % when the sensor reads 2000 mm, 100 % at 0 mm
+      - lambda: "return (2000.0f - x) / 2000.0f * 100.0f;"
+      - clamp:
+          min_value: 0.0
+          max_value: 100.0
